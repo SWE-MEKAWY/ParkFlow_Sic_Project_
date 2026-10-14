@@ -2,17 +2,16 @@ from datetime import datetime
 
 from core.config import FLOORS, SLOTS_PER_FLOOR, MAX_WAITING
 from core.exceptions import (
+    WaitingListFullError,
     DuplicateVehicleError,
     InvalidStateError,
     NothingToUndoError,
     UndoNotAllowedError,
     VehicleNotFoundError,
-    WaitingListFullError,
 )
 from core.models import ParkingSession, build_grid
+from core.structures import HashTable, Queue, Stack
 from core.validators import normalize_plate, validate_vehicle_type
-
-from tests.stubs import Stack, Queue, HashTable
 
 HASH_SIZE = 53
 FLOOR_WEIGHT = 100
@@ -59,7 +58,8 @@ class ParkingLot:
 
     def _start_session(self, plate, vehicle_type, position, now):
         f, s = position
-        session = ParkingSession(plate, vehicle_type, f, s, now)
+        session_id = f"{plate}-{now.isoformat()}"
+        session = ParkingSession(session_id, plate, vehicle_type, f, s, now)
         self.grid[f][s].occupy(plate)
         self._active.put(plate, session)
         return session
@@ -70,7 +70,7 @@ class ParkingLot:
         self._actions.push(entry)
 
     def _drain_queue(self):
-        return [self._waiting.dequeue() for _ in range(len(self._waiting))]
+        return [self._waiting.dequeue() for _ in range(self._waiting.size())]
 
     def park_vehicle(self, plate, vehicle_type, now=None):
         now = self._now(now)
@@ -95,7 +95,7 @@ class ParkingLot:
                 "session": session,
             }
 
-        if len(self._waiting) >= self.max_waiting:
+        if self._waiting.size() >= self.max_waiting:
             raise WaitingListFullError(
                 f"The lot and the waiting list are both full "
                 f"({self.max_waiting} waiting). {plate} cannot be accepted."
@@ -105,7 +105,7 @@ class ParkingLot:
         )
         self._waiting_plates.add(plate)
         self._push_action("queue", plate, now)
-        return {"status": "queued", "plate": plate, "position": len(self._waiting)}
+        return {"status": "queued", "plate": plate, "position": self._waiting.size()}
 
     def exit_vehicle(self, plate, now=None):
         now = self._now(now)
@@ -128,7 +128,7 @@ class ParkingLot:
         )
 
         promoted = None
-        if len(self._waiting) > 0:
+        if not self._waiting.is_empty():
             nxt = self._waiting.dequeue()
             self._waiting_plates.discard(nxt["plate"])
             position = self._find_best_space()
@@ -138,7 +138,7 @@ class ParkingLot:
         return {"closed": session, "fee": session.fee, "promoted": promoted}
 
     def undo_last_action(self):
-        if len(self._actions) == 0:
+        if self._actions.is_empty():
             raise NothingToUndoError("There is nothing to undo.")
 
         action = self._actions.pop()
@@ -198,7 +198,7 @@ class ParkingLot:
         self._history.extend(sessions)
 
     def get_recent_actions(self, n=10):
-        items = [self._actions.pop() for _ in range(len(self._actions))]
+        items = [self._actions.pop() for _ in range(self._actions.size())]
         for it in reversed(items):
             self._actions.push(it)
         return [dict(it) for it in items[:n]]
@@ -218,7 +218,7 @@ class ParkingLot:
             "total": total,
             "occupied": occupied,
             "free": total - occupied,
-            "waiting": len(self._waiting),
+            "waiting": self._waiting.size(),
             "occupancy_rate": round(100 * occupied / total, 1) if total else 0.0,
             "by_floor": [sum(1 for sp in row if not sp.is_free()) for row in self.grid],
         }
@@ -253,7 +253,7 @@ class ParkingLot:
                 }
                 for w in self.get_waiting_list()
             ],
-            "actions": list(reversed(self.get_recent_actions(len(self._actions)))),
+            "actions": list(reversed(self.get_recent_actions(self._actions.size()))),
             "history": [s.to_dict() for s in self._history],
         }
 
@@ -263,6 +263,9 @@ class ParkingLot:
                 snap["floors"], snap["slots_per_floor"], snap["max_waiting"]
             )
             for d in snap["active"]:
+                if d.get("exit_time") == "":
+                    d = dict(d)
+                    d["exit_time"] = None
                 session = ParkingSession.from_dict(d)
                 space = fresh.grid[session.floor][session.slot]
                 if not space.is_free() or fresh._active.contains(session.plate):
@@ -280,7 +283,7 @@ class ParkingLot:
                     }
                 )
                 fresh._waiting_plates.add(w["plate"])
-            if len(fresh._waiting) > fresh.max_waiting:
+            if fresh._waiting.size() > fresh.max_waiting:
                 raise InvalidStateError("waiting list longer than its limit")
             for a in snap["actions"]:
                 fresh._actions.push(dict(a))
