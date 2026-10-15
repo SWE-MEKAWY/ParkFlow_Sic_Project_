@@ -1,0 +1,7 @@
+user_id,username,role,email,has_history,password
+3,cust_sarah,customer,sarah@gmail.com,True,cust_sarah
+1,admin_boss,admin,admin@parkflow.com,False,admin_boss
+4,cust_alex,customer,alex@gmail.com,False,cust_alex
+6,hassan,customer,01111111111,False,123456
+5,cust_mona,customer,mona@gmail.com,True,cust_mona
+2,emp_john,employee,john@parkflow.com,False,emp_john

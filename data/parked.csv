@@ -1,0 +1,3 @@
+session_id,plate,vehicle_type,floor,slot,entry_time
+286,DIRTY01,car,0,1,2026-09-01T08:00:00
+287,DIRTY02,truck,1,2,2026-09-01T08:00:00
