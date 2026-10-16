@@ -193,15 +193,18 @@ def render_dashboard_tab():
     
     st.markdown("### 👥 Employee account management")
     st.caption("Create or delete Gate Operator (Employee) accounts. Saved to users.csv immediately.")
-
-    users = lot.get_users()
+    from ui.state import get_user_manager
+    um = get_user_manager()
+    
+    users = um.get_users()
     user_rows = [
         {
-            "user_id": u.user_id,
-            "username": u.username,
-            "role": u.role,
-            "email": getattr(u, "email", ""),
-            "has_history": getattr(u, "has_history", False),
+            "User ID": u.user_id,
+            "Username": u.username,
+            "Role": u.role,
+            "Email": getattr(u, "email", ""),
+            "Phone": getattr(u, "phone", ""),
+            "Has History": getattr(u, "has_history", False),
         }
         for u in users
     ]
@@ -216,9 +219,7 @@ def render_dashboard_tab():
         new_password = st.text_input("Password", type="password", key="emp_new_pw")
         if st.button("Create employee", key="emp_create"):
             try:
-                emp = lot.create_employee(
-                    new_username, email=new_email, password=new_password
-                )
+                emp = um.create_employee(new_username, email=new_email, password=new_password) # التعديل هنا
                 save_all()
                 st.success(f"Created employee `{emp.username}` (id {emp.user_id}).")
             except ParkFlowError as err:
@@ -226,18 +227,14 @@ def render_dashboard_tab():
 
     with right:
         st.markdown("Delete employee")
-        employees = [
-            u.username
-            for u in users
-            if str(getattr(u, "role", "")).lower() == "employee"
-        ]
+        employees = [u.username for u in users if str(getattr(u, "role", "")).lower() == "employee"]
         if not employees:
             st.caption("No employee accounts.")
         else:
             target = st.selectbox("Employee to delete", employees, key="emp_del_sel")
             if st.button("Delete employee", key="emp_delete"):
                 try:
-                    lot.delete_employee(target)
+                    um.delete_employee(target) 
                     save_all()
                     st.success(f"Deleted employee `{target}`.")
                 except ParkFlowError as err:

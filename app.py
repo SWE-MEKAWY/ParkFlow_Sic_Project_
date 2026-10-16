@@ -8,7 +8,7 @@ def apply_pro_theme():
         /* إخفاء هوية Streamlit بالكامل */
         #MainMenu {visibility: hidden;}
         footer {visibility: hidden;}
-        header {visibility: hidden;}
+        
         .block-container {padding-top: 2rem !important; max-width: 1200px;}
 
         /* خلفية التطبيق */

@@ -92,7 +92,9 @@ def render_landing_page():
                     st.warning("Please enter both username and password.")
                 else:
                     try:
-                        user = lot.authenticate(username, password)
+                        from ui.state import get_user_manager
+                        um = get_user_manager()
+                        user = um.authenticate(username, password) 
                         set_current_user(user)
                         st.rerun()
                     except AuthenticationError as err:
@@ -106,7 +108,9 @@ def render_landing_page():
             with st.form("register_form", clear_on_submit=True):
                 st.markdown("#### Join ParkFlow")
                 new_user = st.text_input("Username *", help="Minimum 3 characters.")
-                new_phone = st.text_input("Phone Number *", help="Digits only.")
+                new_email = st.text_input("Email Address (Optional)")
+                new_phone = st.text_input("Phone Number *", help="Digits only (8 to 15 digits).")
+                plate_num = st.text_input("Vehicle Plate (Optional)", help="3 to 8 alphanumeric characters (e.g. ABC123).")
                 new_pass = st.text_input("Password *", type="password", help="Minimum 6 characters.")
                 confirm_pass = st.text_input("Confirm Password *", type="password")
                 reg_submitted = st.form_submit_button("Create Account")
@@ -118,8 +122,11 @@ def render_landing_page():
                     st.error("Phone number is required.")
                 else:
                     try:
-                        lot.register_customer(username=new_user, password=new_pass, phone=new_phone)
-                        from ui.state import save_all
+                        from ui.state import get_user_manager, save_all
+                        um = get_user_manager()
+                        
+                        um.register_customer(username=new_user, password=new_pass, phone=new_phone, plate=plate_num, email=new_email)
+                        
                         save_all()
                         st.success("Account created successfully! You can now Sign In.")
                     except ParkFlowError as err:

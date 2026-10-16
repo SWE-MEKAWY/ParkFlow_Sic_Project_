@@ -67,6 +67,39 @@ def render_driver_tab():
             
     html += "</div>"
     st.markdown(html, unsafe_allow_html=True)
+    if str(getattr(user, "role", "")).lower() == "admin":
+        st.info("💡 You are in View-Only mode. Vehicle management and reservations are restricted to Customers.")
+        return
+###########################################################################
+    st.markdown("### 🚘 My Vehicles")
+    
+    owned_plates = getattr(user, "plates", [])
+    if owned_plates:
+        st.write("Registered plates: " + ", ".join([f"`{p}`" for p in owned_plates]))
+    else:
+        st.caption("No vehicles registered yet.")
+        
+    with st.expander("➕ Add a new vehicle to your account"):
+        with st.form("add_vehicle_form", clear_on_submit=True):
+            new_plate = st.text_input("New License Plate")
+            submit_vehicle = st.form_submit_button("Add Vehicle")
+            
+        if submit_vehicle:
+            if not new_plate:
+                st.error("Please enter a license plate.")
+            else:
+                try:
+                    from ui.state import get_user_manager
+                    um = get_user_manager()
+                    um.add_vehicle_to_customer(user.username, new_plate)
+                    save_all()
+                    st.success(f"Plate {new_plate.upper()} added successfully!")
+                    
+                    import time
+                    time.sleep(1)
+                    st.rerun()
+                except ParkFlowError as err:
+                    st.error(str(err))
     st.divider()
 
     st.markdown("### 📌 Reserve a space")
@@ -84,6 +117,11 @@ def render_driver_tab():
                 result = lot.reserve_space(plate, user)
                 save_all()
                 st.success(f"Successfully reserved space **{result['space_id']}** for plate {plate.upper()}.")
+
+                import time
+                time.sleep(1)
+                st.rerun()
+
             except ReservationError as err:
                 st.error(str(err))
             except ParkFlowError as err:

@@ -2,18 +2,14 @@ from datetime import datetime
 
 from core.config import FLOORS, SLOTS_PER_FLOOR, MAX_WAITING
 from core.exceptions import (
-    AuthenticationError,
-    DuplicateUserError,
     DuplicateVehicleError,
     InvalidStateError,
     NothingToUndoError,
-    ReservationError,
     UndoNotAllowedError,
-    UserNotFoundError,
     VehicleNotFoundError,
     WaitingListFullError,
 )
-from core.models import Customer, Employee, ParkingSession, User, build_grid
+from core.models import Customer, ParkingSession, build_grid
 from core.structures import HashTable, Queue, Stack
 from core.validators import normalize_plate, validate_vehicle_type
 
@@ -64,7 +60,6 @@ class ParkingLot:
                         best, best_distance = (f, s), d
         return best
 
-    # Added in enhanced version: locate an available space reserved for a plate.
     def _find_reserved_position(self, plate):
         for f, row in enumerate(self.grid):
             for s, space in enumerate(row):
@@ -88,7 +83,6 @@ class ParkingLot:
     def _drain_queue(self):
         return [self._waiting.dequeue() for _ in range(self._waiting.size())]
 
-    # Added in enhanced version: validate returning customers for reservations.
     def _is_returning_customer(self, user, plate):
         if user is None:
             return False
@@ -102,9 +96,10 @@ class ParkingLot:
                 return True
         return False
 
-    # Added in enhanced version: reserve a space for an eligible customer.
     def reserve_space(self, plate: str, user, now=None) -> dict:
         now = self._now(now)
+        from core.validators import normalize_plate
+        from core.exceptions import ReservationError
         plate = normalize_plate(plate)
 
         if user is None:
@@ -114,15 +109,18 @@ class ParkingLot:
         if role not in ("customer", "driver"):
             raise ReservationError("Only customers can reserve a space.")
 
+
+        owned_plates = getattr(user, "plates", [])
+        history_plates = [s.plate for s in self._history if getattr(s, "username", None) == user.username]
+        
+        if plate not in owned_plates and plate not in history_plates:
+            raise ReservationError(f"You can only reserve spaces for your registered vehicles. Plate '{plate}' is not linked to your account.")
+
         if not self._is_returning_customer(user, plate):
-            raise ReservationError(
-                "Only returning customers with parking history can reserve a space."
-            )
+            raise ReservationError("Only returning customers with parking history can reserve a space.")
 
         if self._is_known(plate) or self._find_reserved_position(plate) is not None:
-            raise ReservationError(
-                f"Plate {plate} already has a reservation, a parked session, or a waiting-list place."
-            )
+            raise ReservationError(f"Plate {plate} already has a reservation, a parked session, or a waiting-list place.")
 
         position = self._find_best_space()
         if position is None:
@@ -132,12 +130,9 @@ class ParkingLot:
         space = self.grid[f][s]
         space.reserve(plate)
         space.status = "reserved"
-        self._push_action(
-            "reserve", plate, now, floor=f, slot=s, space_id=space.space_id
-        )
+        self._push_action("reserve", plate, now, floor=f, slot=s, space_id=space.space_id)
         return {"status": "reserved", "space_id": space.space_id}
 
-    # Enhanced version: allow reserved vehicles to enter before normal parking checks.
     def park_vehicle(self, plate, vehicle_type="car", now=None):
         now = self._now(now)
         plate = normalize_plate(plate)
@@ -217,13 +212,11 @@ class ParkingLot:
             )
         return {"closed": session, "fee": session.fee, "promoted": promoted}
 
-    # Added in enhanced version: mark matching customer accounts as returning customers.
     def _mark_customer_history(self, plate):
         for user in self._users.values():
             if isinstance(user, Customer) and getattr(user, "plate", None) == plate:
                 user.has_history = True
 
-    # Enhanced version: also supports undoing reservations.
     def undo_last_action(self):
         if self._actions.is_empty():
             raise NothingToUndoError("There is nothing to undo.")
@@ -270,9 +263,7 @@ class ParkingLot:
                 raise InvalidStateError(f"Cannot undo reservation for {plate}.")
             if space.reserved_by != plate:
                 self._actions.push(action)
-                raise InvalidStateError(
-                    f"Cannot undo: {plate} does not hold that reservation."
-                )
+                raise InvalidStateError(f"Cannot undo: {plate} does not hold that reservation.")
             space.clear_reservation()
             return {"undone": "reserve", "plate": plate}
 
@@ -313,13 +304,14 @@ class ParkingLot:
             if sp.is_free()
         ]
 
-    # Added in enhanced version: expose reservation details to the UI and reports.
     def get_reserved_spaces(self):
         return [
-            sp.to_dict() for row in self.grid for sp in row if sp.status == "reserved"
+            sp.to_dict()
+            for row in self.grid
+            for sp in row
+            if sp.status == "reserved"
         ]
 
-    # Enhanced version: include reserved spaces in occupancy calculations.
     def get_occupancy(self):
         total = self.floors * self.slots_per_floor
         occupied = len(self._active)
@@ -334,117 +326,3 @@ class ParkingLot:
             "occupancy_rate": round(100 * occupied / total, 1) if total else 0.0,
             "by_floor": [sum(1 for sp in row if not sp.is_free()) for row in self.grid],
         }
-
-    @staticmethod
-    def _user_key(username):
-        return str(username).strip().lower()
-
-    # Added in enhanced version: load and normalize user accounts.
-    def load_users(self, users):
-        fresh = HashTable(HASH_SIZE)
-        for user in users:
-            key = self._user_key(user.username)
-            if fresh.contains(key):
-                raise InvalidStateError(f"Duplicate username in data: {user.username}")
-            fresh.put(key, user)
-        self._users = fresh
-
-    # Added in enhanced version: retrieve users by case-insensitive username.
-    def get_user(self, username):
-        return self._users.get(self._user_key(username))
-
-    # Added in enhanced version: expose loaded accounts to the UI and storage layer.
-    def get_users(self):
-        return list(self._users.values())
-
-    # Added in enhanced version: authenticate users before dashboard access.
-    def authenticate(self, username, password):
-        user = self.get_user(username)
-        if user is None:
-            raise AuthenticationError(username)
-        expected = getattr(user, "password", None) or user.username
-        if str(password) != str(expected):
-            raise AuthenticationError(username)
-        return user
-
-    # Added in enhanced version: generate the next account identifier.
-    def _next_user_id(self):
-        ids = []
-        for user in self._users.values():
-            try:
-                ids.append(int(user.user_id))
-            except (TypeError, ValueError):
-                continue
-        return str(max(ids) + 1 if ids else 1)
-
-    # Added in enhanced version: create employee accounts from the operations UI.
-    def create_employee(self, username, email="", password="", user_id=None):
-        username = str(username).strip()
-        if not username:
-            raise InvalidStateError("Employee username cannot be empty.")
-        key = self._user_key(username)
-        if self._users.contains(key):
-            raise DuplicateUserError(username)
-        emp = Employee(
-            user_id or self._next_user_id(),
-            username,
-            email or "",
-            password=password or username,
-        )
-        self._users.put(key, emp)
-        return emp
-
-    # Added in enhanced version: remove employee accounts from the operations UI.
-    def delete_employee(self, username):
-        user = self.get_user(username)
-        if user is None:
-            raise UserNotFoundError(username)
-        if str(getattr(user, "role", "")).lower() != "employee":
-            raise InvalidStateError(
-                "Only Gate Operator (Employee) accounts can be deleted here."
-            )
-        self._users.remove(self._user_key(username))
-        return user
-
-    # Added in enhanced version: insert a newly created account into the user table.
-    def add_user(self, user):
-        if hasattr(self, "_users"):
-            self._users.put(user.username, user)
-        elif hasattr(self, "users"):
-            self.users.put(user.username, user)
-
-    # Added in enhanced version: register customer accounts from the landing page.
-    def register_customer(self, username, password, phone=""):
-        from core.models import Customer
-        from core.exceptions import ParkFlowError
-        import re
-
-        if not username or len(username) < 3:
-            raise ParkFlowError("Username must be at least 3 characters long.")
-
-        if not password or len(password) < 6:
-            raise ParkFlowError("Password must be at least 6 characters long.")
-
-        if phone and not re.match(r"^\d+$", phone):
-            raise ParkFlowError("Phone number must contain only digits.")
-
-        users_list = self.get_users()
-
-        if any(u.username.lower() == username.lower() for u in users_list):
-            raise ParkFlowError(
-                "Username already exists. Please choose a different one."
-            )
-
-        new_id = str(len(users_list) + 1)
-
-        new_customer = Customer(
-            user_id=new_id,
-            username=username.strip(),
-            password=password,
-            email=phone.strip(),
-            has_history=False,
-        )
-
-        self.add_user(new_customer)
-
-        return new_customer

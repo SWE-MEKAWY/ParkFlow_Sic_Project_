@@ -21,4 +21,4 @@ USERS_CSV = os.path.join(DATA_DIR, 'users.csv')
 SESSION_FIELDS = ['session_id', 'plate', 'vehicle_type', 'floor', 'slot', 'entry_time', 'exit_time', 'fee']
 PARKED_FIELDS = ['session_id', 'plate', 'vehicle_type', 'floor', 'slot', 'entry_time']
 WAITING_FIELDS = ['plate', 'vehicle_type', 'join_time']
-USER_FIELDS = ['user_id', 'username', 'role', 'email', 'has_history', 'password']
+USER_FIELDS = ['user_id', 'username', 'role', 'email', 'has_history', 'password', 'plates', 'phone']

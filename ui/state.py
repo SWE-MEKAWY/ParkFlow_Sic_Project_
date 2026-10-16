@@ -1,5 +1,4 @@
 from datetime import datetime
-
 import streamlit as st
 
 from core.config import (
@@ -16,6 +15,9 @@ from core.models import ParkingSession
 from core.parking_service import ParkingLot
 from core.storage import load_records, load_users, save_records, save_users
 from core.validators import normalize_plate, validate_vehicle_type
+
+# استدعاء كلاس إدارة المستخدمين
+from core.user_service import UserManager
 
 
 def _parse_time(value):
@@ -35,15 +37,21 @@ def _parse_time(value):
             return datetime.now()
 
 
-def _load_lot():
-    lot = ParkingLot()
-
+def _load_user_manager():
+    """تحميل المستخدمين داخل الكيان المنفصل الجديد"""
+    um = UserManager()
     try:
         users = load_users(USERS_CSV)
         if users:
-            lot.load_users(users)
+            um.load_users(users)
     except Exception:
         pass
+    return um
+
+
+def _load_lot():
+    lot = ParkingLot()
+    # تم إزالة lot.load_users(users) من هنا لنظافة المعمارية
 
     raw_sessions = []
     try:
@@ -118,7 +126,13 @@ def _load_lot():
     return lot, raw_sessions
 
 
+# ===============================================
+# دوال الـ Session State الأساسية (التعديل كان هنا)
+# ===============================================
 def init_state():
+    """تعريف المتغيرات في الذاكرة قبل استخدامها لتجنب الـ KeyError"""
+    if "user_manager" not in st.session_state:
+        st.session_state["user_manager"] = _load_user_manager()
     if "lot" not in st.session_state:
         lot, raw_sessions = _load_lot()
         st.session_state["lot"] = lot
@@ -127,6 +141,11 @@ def init_state():
         st.session_state["current_user"] = None
     if "csv_session_rows" not in st.session_state:
         st.session_state["csv_session_rows"] = load_records(SESSIONS_CSV) or []
+
+
+def get_user_manager():
+    init_state()
+    return st.session_state["user_manager"]
 
 
 def get_lot():
@@ -144,10 +163,14 @@ def set_current_user(user):
 
 
 def save_all():
+    # استدعاء المديرين الاثنين
     lot = get_lot()
+    um = get_user_manager()
 
-    save_users(lot.get_users(), USERS_CSV)
+    # حفظ المستخدمين من UserManager
+    save_users(um.get_users(), USERS_CSV)
 
+    # حفظ السجلات من ParkingLot
     from_lot = {str(s.session_id): s.to_dict() for s in lot.get_history()}
     merged = []
     seen = set()

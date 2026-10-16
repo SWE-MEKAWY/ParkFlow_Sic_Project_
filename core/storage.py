@@ -53,6 +53,10 @@ def user_from_dict(row):
     email = row.get("email", "")
     password = row.get("password") or username
     has_history = row.get("has_history", False)
+
+    plates_str = str(row.get("plates", ""))
+    plates_list = [p.strip() for p in plates_str.split(",") if p.strip()] if plates_str else []
+    phone = str(row.get("phone", ""))
     if role == "admin":
         return Admin(user_id, username=username, email=email, password=password)
     if role == "employee":
@@ -64,7 +68,10 @@ def user_from_dict(row):
             email=email,
             has_history=has_history,
             password=password,
+            plates=plates_list,
+            phone = phone
         )
+    
     return User(
         user_id,
         username,

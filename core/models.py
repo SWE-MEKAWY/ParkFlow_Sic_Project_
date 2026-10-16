@@ -49,13 +49,15 @@ class User:
         email="",
         password="",
         has_history=False,
+        phone=""
     ):
         if username is None:
             username = user_id
         self.user_id = str(user_id)
         self.username = str(username)
         self.role = role
-        self.email = email or ""
+        self.email = email or "",
+        self.phone = phone or ""
         self.password = password if password not in (None, "") else str(self.username)
         self.has_history = _truthy(has_history)
 
@@ -69,6 +71,7 @@ class User:
             "username": self.username,
             "role": self.role,
             "email": self.email,
+            "phone": self.phone,
             "has_history": self.has_history,
             "password": self.password,
         }
@@ -102,7 +105,7 @@ class Employee(User):
 
 class Customer(User):
     def __init__(
-        self, user_id, username="", email="", has_history=False, password=""
+        self, user_id, username="", email="", has_history=False, password="",plates=None,phone=""
     ):
         # Customer("omar", "pw2") -> username, password
         # Customer("3", "cust_sarah", "sarah@gmail.com", True) -> S1 style
@@ -114,6 +117,7 @@ class Customer(User):
                 email,
                 password,
                 has_history,
+                phone
             )
         elif username != "" and not _truthy(has_history):
             super().__init__(user_id, str(user_id), "customer", "", username, False)
@@ -125,8 +129,14 @@ class Customer(User):
                 email,
                 password,
                 has_history,
+                phone
             )
 
+        self.plates = plates if plates is not None else []
+    def to_dict(self):
+        data = super().to_dict()
+        data["plates"] = ",".join(self.plates) if self.plates else ""
+        return data
 
 class ParkingSpace:
     def __init__(self, floor, slot, space_id=None):
