@@ -406,38 +406,6 @@ class ParkingLot:
         self._users.remove(self._user_key(username))
         return user
 
-    # Enhanced version: persist reserved spaces in snapshots.
-    def snapshot(self):
-        reserved = []
-        for f, row in enumerate(self.grid):
-            for s, sp in enumerate(row):
-                if sp.status == "reserved":
-                    reserved.append(
-                        {
-                            "floor": f,
-                            "slot": s,
-                            "plate": sp.reserved_by,
-                            "space_id": sp.space_id,
-                        }
-                    )
-        return {
-            "floors": self.floors,
-            "slots_per_floor": self.slots_per_floor,
-            "max_waiting": self.max_waiting,
-            "active": [s.to_dict() for s in self._active.values()],
-            "waiting": [
-                {
-                    "plate": w["plate"],
-                    "vehicle_type": w["vehicle_type"],
-                    "queued_at": w["queued_at"].isoformat(),
-                }
-                for w in self.get_waiting_list()
-            ],
-            "actions": list(reversed(self.get_recent_actions(self._actions.size()))),
-            "history": [s.to_dict() for s in self._history],
-            "reserved": reserved,
-        }
-
     # Added in enhanced version: insert a newly created account into the user table.
     def add_user(self, user):
         if hasattr(self, "_users"):
@@ -480,53 +448,3 @@ class ParkingLot:
         self.add_user(new_customer)
 
         return new_customer
-
-    # Enhanced version: restore reservation state along with parking state.
-    def restore(self, snap):
-        try:
-            fresh = ParkingLot(
-                snap["floors"], snap["slots_per_floor"], snap["max_waiting"]
-            )
-            for d in snap["active"]:
-                if d.get("exit_time") == "":
-                    d = dict(d)
-                    d["exit_time"] = None
-                session = ParkingSession.from_dict(d)
-                space = fresh.grid[session.floor][session.slot]
-                if not space.is_free() or fresh._active.contains(session.plate):
-                    raise InvalidStateError("two vehicles share a space or plate")
-                space.occupy(session.plate)
-                fresh._active.put(session.plate, session)
-            for w in snap["waiting"]:
-                if fresh._is_known(w["plate"]):
-                    raise InvalidStateError("duplicate plate in snapshot")
-                fresh._waiting.enqueue(
-                    {
-                        "plate": w["plate"],
-                        "vehicle_type": w["vehicle_type"],
-                        "queued_at": datetime.fromisoformat(w["queued_at"]),
-                    }
-                )
-                fresh._waiting_plates.add(w["plate"])
-            if fresh._waiting.size() > fresh.max_waiting:
-                raise InvalidStateError("waiting list longer than its limit")
-            for a in snap["actions"]:
-                fresh._actions.push(dict(a))
-            fresh._history = [ParkingSession.from_dict(d) for d in snap["history"]]
-            for item in snap.get("reserved") or []:
-                f, s = int(item["floor"]), int(item["slot"])
-                space = fresh.grid[f][s]
-                if not space.is_free():
-                    raise InvalidStateError("reserved space is not free")
-                space.reserve(item.get("plate"))
-        except InvalidStateError:
-            raise
-        except (KeyError, IndexError, TypeError, ValueError) as err:
-            raise InvalidStateError(f"Bad snapshot: {err!r}") from err
-
-        self.floors, self.slots_per_floor = fresh.floors, fresh.slots_per_floor
-        self.max_waiting = fresh.max_waiting
-        self.grid = fresh.grid
-        self._waiting, self._waiting_plates = fresh._waiting, fresh._waiting_plates
-        self._active, self._actions = fresh._active, fresh._actions
-        self._history = fresh._history

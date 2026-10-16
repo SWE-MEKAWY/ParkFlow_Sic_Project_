@@ -1,12 +1,16 @@
-import json
 from datetime import datetime, timedelta
 
 import pytest
 
 from core.exceptions import (
-    DuplicateVehicleError, InvalidPlateError, InvalidStateError,
-    InvalidVehicleTypeError, NothingToUndoError, UndoNotAllowedError,
-    VehicleNotFoundError, WaitingListFullError,
+    DuplicateVehicleError,
+    InvalidPlateError,
+    InvalidStateError,
+    InvalidVehicleTypeError,
+    NothingToUndoError,
+    UndoNotAllowedError,
+    VehicleNotFoundError,
+    WaitingListFullError,
 )
 from core.models import Admin, Customer, Employee
 from core.parking_service import ParkingLot
@@ -27,20 +31,31 @@ def fill(lot, n, prefix="CAR"):
 # ---------- parking + greedy allocation ----------
 def test_first_vehicle_gets_closest_space(lot):
     r = lot.park_vehicle("abc 123", "car", now=T0)
-    assert (r["status"], r["floor"], r["slot"], r["plate"]) == ("parked", 0, 0, "ABC123")
+    assert (r["status"], r["floor"], r["slot"], r["plate"]) == (
+        "parked",
+        0,
+        0,
+        "ABC123",
+    )
 
 
 def test_spaces_fill_in_distance_order(lot):
     spots = [lot.park_vehicle(f"CAR{i}", "car", now=T0) for i in range(6)]
-    assert [(s["floor"], s["slot"]) for s in spots] == \
-        [(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2)]
+    assert [(s["floor"], s["slot"]) for s in spots] == [
+        (0, 0),
+        (0, 1),
+        (0, 2),
+        (1, 0),
+        (1, 1),
+        (1, 2),
+    ]
 
 
 def test_greedy_reuses_closest_freed_space(lot):
-    fill(lot, 4)                                   # floor 0 full, (1,0) used
-    lot.exit_vehicle("CAR001", now=T0 + timedelta(hours=1))   # frees (0,1)
+    fill(lot, 4)  # floor 0 full, (1,0) used
+    lot.exit_vehicle("CAR001", now=T0 + timedelta(hours=1))  # frees (0,1)
     r = lot.park_vehicle("NEW001", "car", now=T0)
-    assert (r["floor"], r["slot"]) == (0, 1)       # not (1,1)
+    assert (r["floor"], r["slot"]) == (0, 1)  # not (1,1)
 
 
 def test_invalid_plate_and_type_rejected(lot):
@@ -48,13 +63,13 @@ def test_invalid_plate_and_type_rejected(lot):
         lot.park_vehicle("!!", "car")
     with pytest.raises(InvalidVehicleTypeError):
         lot.park_vehicle("ABC123", "boat")
-    assert lot.get_occupancy()["occupied"] == 0    # nothing half-saved
+    assert lot.get_occupancy()["occupied"] == 0  # nothing half-saved
 
 
 def test_duplicate_when_parked(lot):
     lot.park_vehicle("ABC123", "car", now=T0)
     with pytest.raises(DuplicateVehicleError):
-        lot.park_vehicle("abc-123", "truck", now=T0)    # same plate after normalizing
+        lot.park_vehicle("abc-123", "truck", now=T0)  # same plate after normalizing
 
 
 def test_duplicate_when_waiting(lot):
@@ -123,7 +138,7 @@ def test_exit_promotes_first_waiting_into_freed_space(lot):
     fill(lot, 6)
     lot.park_vehicle("WAIT01", "car", now=T0)
     lot.park_vehicle("WAIT02", "car", now=T0)
-    r = lot.exit_vehicle("CAR002", now=T0 + timedelta(hours=2))   # frees (0,2)
+    r = lot.exit_vehicle("CAR002", now=T0 + timedelta(hours=2))  # frees (0,2)
     assert r["promoted"].plate == "WAIT01"
     assert (r["promoted"].floor, r["promoted"].slot) == (0, 2)
     assert [w["plate"] for w in lot.get_waiting_list()] == ["WAIT02"]
@@ -136,7 +151,7 @@ def test_undo_park_frees_space_and_skips_history(lot):
     assert lot.undo_last_action() == {"undone": "park", "plate": "ABC123"}
     assert lot.get_occupancy()["occupied"] == 0
     assert lot.get_history() == []
-    lot.park_vehicle("ABC123", "car", now=T0)       # plate usable again
+    lot.park_vehicle("ABC123", "car", now=T0)  # plate usable again
 
 
 def test_undo_queue_join_removes_last_waiting(lot):
@@ -145,7 +160,7 @@ def test_undo_queue_join_removes_last_waiting(lot):
     lot.park_vehicle("WAIT02", "car", now=T0)
     assert lot.undo_last_action()["undone"] == "queue"
     assert [w["plate"] for w in lot.get_waiting_list()] == ["WAIT01"]
-    lot.park_vehicle("WAIT02", "car", now=T0)       # allowed again
+    lot.park_vehicle("WAIT02", "car", now=T0)  # allowed again
 
 
 def test_undo_goes_back_step_by_step(lot):
@@ -162,8 +177,8 @@ def test_undo_exit_not_allowed_and_blocks_older_undo(lot):
     lot.exit_vehicle("ABC123", now=T0 + timedelta(hours=1))
     with pytest.raises(UndoNotAllowedError):
         lot.undo_last_action()
-    assert len(lot.get_history()) == 1              # nothing was changed
-    assert lot.get_recent_actions(1)[0]["type"] == "exit"   # marker still on top
+    assert len(lot.get_history()) == 1  # nothing was changed
+    assert lot.get_recent_actions(1)[0]["type"] == "exit"  # marker still on top
 
 
 def test_undo_with_nothing(lot):
@@ -190,7 +205,7 @@ def test_recent_actions_newest_first_and_stack_untouched(lot):
     recent = lot.get_recent_actions()
     assert [a["plate"] for a in recent] == ["BBB222", "AAA111"]
     assert lot.get_recent_actions(1)[0]["plate"] == "BBB222"
-    lot.undo_last_action()                           # stack still works
+    lot.undo_last_action()  # stack still works
     assert lot.get_session("BBB222") is None
 
 
@@ -202,69 +217,12 @@ def test_load_history(lot):
     assert other.get_history()[0].plate == "AAA111"
 
 
-# ---------- snapshot / restore ----------
-def build_busy_lot():
-    lot = ParkingLot(floors=2, slots_per_floor=3, max_waiting=2)
-    fill(lot, 6)
-    lot.park_vehicle("WAIT01", "truck", now=T0)
-    lot.park_vehicle("WAIT02", "car", now=T0)
-    lot.exit_vehicle("CAR000", now=T0 + timedelta(hours=1))     # promotes WAIT01
-    return lot
-
-
-def test_snapshot_restore_round_trip():
-    lot = build_busy_lot()
-    snap = json.loads(json.dumps(lot.snapshot()))   # must be JSON-safe
-    new = ParkingLot()                              # different size on purpose
-    new.restore(snap)
-    assert new.snapshot() == lot.snapshot()
-    assert [w["plate"] for w in new.get_waiting_list()] == ["WAIT02"]
-    assert new.get_occupancy() == lot.get_occupancy()
-
-
-def test_restored_lot_keeps_working():
-    new = ParkingLot()
-    new.restore(build_busy_lot().snapshot())
-    r = new.exit_vehicle("CAR001", now=T0 + timedelta(hours=3))
-    assert r["promoted"].plate == "WAIT02"
-    with pytest.raises(UndoNotAllowedError):        # action stack survived too
-        new.undo_last_action()
-    with pytest.raises(DuplicateVehicleError):
-        new.park_vehicle("CAR002", "car", now=T0)   # active table survived
-
-
-def test_restore_is_independent_copy():
-    lot = build_busy_lot()
-    snap = lot.snapshot()
-    new = ParkingLot()
-    new.restore(snap)
-    new.exit_vehicle("CAR002", now=T0 + timedelta(hours=2))
-    assert lot.get_session("CAR002") is not None    # original untouched
-
-
-def test_bad_snapshot_leaves_lot_unchanged(lot):
-    lot.park_vehicle("AAA111", "car", now=T0)
-    before = lot.snapshot()
-    with pytest.raises(InvalidStateError):
-        lot.restore({"floors": 2})
-    bad = build_busy_lot().snapshot()
-    bad["active"].append(dict(bad["active"][0]))    # same plate twice
-    with pytest.raises(InvalidStateError):
-        lot.restore(bad)
-    assert lot.snapshot() == before
-
-
-def test_empty_lot_snapshot_restore():
-    a = ParkingLot()
-    b = ParkingLot()
-    b.restore(a.snapshot())
-    assert b.get_occupancy()["occupied"] == 0 and b.get_waiting_list() == []
-
-
 # ---------- users table ----------
 @pytest.fixture
 def users_lot(lot):
-    lot.load_users([Admin("admin", "root"), Employee("sara", "pw1"), Customer("omar", "pw2")])
+    lot.load_users(
+        [Admin("admin", "root"), Employee("sara", "pw1"), Customer("omar", "pw2")]
+    )
     return lot
 
 
@@ -285,10 +243,3 @@ def test_load_users_rejects_duplicate_usernames(lot):
 def test_load_users_replaces_old_accounts(users_lot):
     users_lot.load_users([Customer("nour", "x")])
     assert users_lot.get_user("sara") is None and users_lot.get_user("nour")
-
-
-def test_restore_does_not_touch_users(users_lot):
-    snap = users_lot.snapshot()
-    users_lot.restore(snap)
-    assert users_lot.get_user("sara") is not None
-    assert "users" not in snap

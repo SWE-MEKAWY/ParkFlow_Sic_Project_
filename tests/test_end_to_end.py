@@ -34,7 +34,9 @@ def test_full_day_scenario():
         r = lot.exit_vehicle(f"CAR{i:03d}", now=T0 + timedelta(hours=2, minutes=i))
         assert r["fee"] > 0
         promoted_order.append(r["promoted"].plate)
-    assert promoted_order == [f"WAIT{i:02d}" for i in range(MAX_WAITING - 1)] + ["LATE01"]
+    assert promoted_order == [f"WAIT{i:02d}" for i in range(MAX_WAITING - 1)] + [
+        "LATE01"
+    ]
     assert lot.get_waiting_list() == []
     assert lot.get_occupancy()["occupied"] == CAPACITY
     assert len(lot.get_history()) == MAX_WAITING
@@ -44,19 +46,6 @@ def test_full_day_scenario():
         lot.exit_vehicle(s.plate, now=T0 + timedelta(hours=5))
     assert lot.get_occupancy()["occupied"] == 0
     assert len(lot.get_history()) == CAPACITY + MAX_WAITING
-
-
-def test_snapshot_mid_scenario_then_continue():
-    lot = ParkingLot()
-    for i in range(CAPACITY + 3):
-        lot.park_vehicle(f"CAR{i:03d}", "car", now=T0)
-    snap = lot.snapshot()
-    restored = ParkingLot()
-    restored.restore(snap)
-    r1 = lot.exit_vehicle("CAR005", now=T0 + timedelta(hours=1))
-    r2 = restored.exit_vehicle("CAR005", now=T0 + timedelta(hours=1))
-    assert r1["promoted"].plate == r2["promoted"].plate == f"CAR{CAPACITY:03d}"
-    assert lot.snapshot() == restored.snapshot()
 
 
 def test_invalid_use_never_crashes_with_a_non_parkflow_error():
